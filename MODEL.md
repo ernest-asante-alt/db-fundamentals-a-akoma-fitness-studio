@@ -1,7 +1,5 @@
 # Akoma Fitness Studio — Data Model & Ambiguity Log
 
-> **Lab Checkpoint:** Conceptual & Logical ERDs (Crow's Foot), 3NF verification, Ambiguity Log, and Business Improvement—committed prior to writing any physical DDL.
-
 ---
 
 ## 1. Raw Data Audit (`data/*.csv`)
