@@ -33,7 +33,11 @@ Get-Content sql/02_seed.sql   -Raw | docker exec -i labdb psql -U postgres -d ak
 Get-Content sql/03_queries.sql -Raw | docker exec -i labdb psql -U postgres -d akoma_fitness -v ON_ERROR_STOP=1
 ```
 
-### 3. Run the Java JDBC CRUD Demo
+### 3. Run Automated Tests & the Java JDBC CRUD Demo
+```powershell
+mvn test
+```
+Run the standalone demo:
 ```powershell
 $env:AKOMA_DB_PASSWORD = "lab"
 mvn compile exec:java
