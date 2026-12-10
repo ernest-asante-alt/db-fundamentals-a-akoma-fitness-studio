@@ -1,40 +1,41 @@
-# Akoma Fitness Studio: Data and Business Questions
+# Akoma Fitness Studio — Data Foundation
 
-Starter materials for the **Database Fundamentals** applied lab. Read the lab brief
-alongside these files; it explains the business and how your work is assessed.
-There is no starter code: you design and build the database from the brief.
+Data model, normalized PostgreSQL 3NF schema, business-question SQL queries, and parameterized Java JDBC data-access layer for **Akoma Fitness Studio**.
 
-## What you are given
+---
 
-- `data/class_bookings.csv`, `data/plans.csv`, `data/plan_changes.csv`: today's records.
-- `BUSINESS_QUESTIONS.md`: the questions your database and SQL must answer, and the
-  rule it must enforce. Your schema and queries are checked against it.
+## Repository Structure
 
-The files are exports from how the business keeps its records today. They are messy
-on purpose. Read them before you design anything: they show what goes wrong when the
-data lives this way.
+| File | Purpose |
+|---|---|
+| [MODEL.md](MODEL.md) | Conceptual & Logical ERDs (Crow's Foot), 3NF verification, Ambiguity Log, `CLASS_WAITLIST` improvement, and Design Rationale. |
+| [erd-logical.jpg](erd-logical.jpg) | Visual Crow's Foot Logical ERD diagram. |
+| [sql/01_schema.sql](sql/01_schema.sql) | PostgreSQL 3NF DDL (`btree_gist` exclusion constraints, capacity lock & audit triggers, `ON DELETE RESTRICT`, waitlist views). |
+| [sql/02_seed.sql](sql/02_seed.sql) | Clean migration of `data/*.csv` plus zero-activity test records and an upcoming `VIRTUAL` session. |
+| [sql/03_queries.sql](sql/03_queries.sql) | Annotated SQL answers to all 5 questions in [BUSINESS_QUESTIONS.md](BUSINESS_QUESTIONS.md) plus the waitlist demand report. |
+| [pom.xml](pom.xml) & `src/main/java/com/akoma/fitness/` | Maven JDBC Data-Access Layer (`MemberDao`, `ClassSessionDao`, `DatabaseConfig`, `AkomaDalDemo`). |
+| [data/](data/) | Original source CSV exports (`class_bookings.csv`, `plans.csv`, `plan_changes.csv`). |
 
-## Setting up PostgreSQL
+---
 
-The lab uses **PostgreSQL**. The quickest setup is Docker:
+## Quick Start (PostgreSQL + Maven JDBC)
 
-```bash
+### 1. Start PostgreSQL in Docker & Create Database
+```powershell
 docker run --name labdb -e POSTGRES_PASSWORD=lab -p 5432:5432 -d postgres:17
+docker exec -i labdb psql -U postgres -c "CREATE DATABASE akoma_fitness;"
 ```
 
-Then connect with any client (psql, IntelliJ's database tool, DBeaver) to
-`localhost:5432`, user `postgres`, password `lab`. Load the CSV files with your
-client's import tool or with `\copy` in psql.
+### 2. Load Schema, Seed Data & Run Queries
+```powershell
+Get-Content sql/01_schema.sql -Raw | docker exec -i labdb psql -U postgres -d akoma_fitness -v ON_ERROR_STOP=1
+Get-Content sql/02_seed.sql   -Raw | docker exec -i labdb psql -U postgres -d akoma_fitness -v ON_ERROR_STOP=1
+Get-Content sql/03_queries.sql -Raw | docker exec -i labdb psql -U postgres -d akoma_fitness -v ON_ERROR_STOP=1
+```
 
-## What you hand in
-
-See the lab brief for the full list. In short:
-
-1. **MODEL.md**, committed before you write any schema: your draft ERD and your
-   ambiguity log. Your reviewer reads it, and when it was committed, in the live review.
-2. Your schema (DDL) and seed-data scripts. Your constraints must make an overbooked class impossible.
-3. Your SQL answers to every question in `BUSINESS_QUESTIONS.md`, each with a one-line note.
-4. A Java data-access layer over JDBC for two of your entities, with full create, read,
-   update and delete and a small runnable demo. Every query must use parameters: never
-   build SQL by pasting values into a string.
-5. Your design rationale and one improvement beyond the brief.
+### 3. Run the Java JDBC CRUD Demo
+```powershell
+$env:AKOMA_DB_PASSWORD = "lab"
+mvn compile exec:java
+```
+Connection settings default to `jdbc:postgresql://localhost:5432/akoma_fitness` (`postgres`) and can be overridden via environment variables (`AKOMA_DB_URL`, `AKOMA_DB_USER`, `AKOMA_DB_PASSWORD`) or `-Dakoma.db.*` system properties.

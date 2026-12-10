@@ -246,8 +246,28 @@ erDiagram
 
 ## 6. Improvement Beyond the Brief: FIFO Session Waitlist (`CLASS_WAITLIST`)
 
-- **Design:** A `CLASS_WAITLIST` table (`WAITING`, `PROMOTED`, `EXPIRED`, `CANCELLED`) queued by `waitlisted_at` whenever a session reaches `capacity`, paired with a partial unique index `(session_id, member_id) WHERE waitlist_status = 'WAITING'` and an unmet-demand reporting view.
+- **Design:** A `CLASS_WAITLIST` table (`WAITING`, `PROMOTED`, `EXPIRED`, `CANCELLED`) queued by `waitlisted_at` whenever a session reaches `capacity`, paired with a partial unique index `(session_id, member_id) WHERE waitlist_status = 'WAITING'` and two reporting views (`v_waitlist_queue`, `v_session_unmet_demand` in `sql/01_schema.sql`).
 - **Business Value:**
   1. **Eliminates overbooking pressure at the source:** Gives staff a sanctioned queue for the 9th person when an 8-seat class fills (directly addressing why `Strength` `2025-02-07` reached `9/8`).
   2. **Recovers lost revenue on cancellations:** Front desk sees the exact FIFO next member (`promoted_booking_id`) whenever a confirmed spot opens.
   3. **Guides virtual & schedule expansion:** Waitlist counts reveal which class types and time slots consistently overflow, telling the owner where to add an extra session or virtual overflow stream.
+
+---
+
+## 7. Design Rationale
+
+### 7.1 Key Modelling, Normalization (3NF) & Audit Decisions
+- **Factoring Repeating Spreadsheet Data into 3NF:** `data/class_bookings.csv` repeated member, trainer, class-type, and plan attributes on every row, creating update anomalies and hiding never-booked members and empty sessions. Separating `member`, `trainer`, `class_type`, `room`, `class_session`, `membership_plan`, and `booking` puts every entity in 3NF and makes `LEFT JOIN` reporting (Q1, Q2, Q3) accurate.
+- **Preserving Temporal Plan & Price History:** Instead of overwriting `current_plan` or `price_ghs`, `member_plan_history` and `plan_price_history` store half-open `DATE` intervals (`[effective_from, effective_to)`) protected by `btree_gist` exclusion constraints (`excl_member_plan_no_overlap`, `excl_plan_price_no_overlap`) and `changed_by` / `changed_at` FKs to `staff`. `booking` deliberately avoids storing redundant `member_plan_id` or `price_ghs` columns (preventing transitive dependencies and stale snapshots), resolving historical billing cleanly via `booked_at::date` (Q4, Q5).
+- **Database-Enforced Rules & Immutable Audit:** Capacity (`fn_enforce_booking_capacity` using `FOR UPDATE` row locking), trainer/room non-overlap (`excl_trainer_no_overlap`, `excl_room_no_overlap`), case-insensitive unique emails (`LOWER(email)`), `ON DELETE RESTRICT` across all historical FKs, and trigger-driven `booking_audit_log` (`fn_log_booking_audit`) guarantee that illegal bookings fail at the database boundary and disputes can always be reconstructed.
+
+### 7.2 Absorbing Upcoming Virtual Classes Without a Rebuild
+- `class_session` models `delivery_mode` (`IN_PERSON` vs. `VIRTUAL`), nullable `room_id`, and `meeting_url`, enforced by `chk_session_delivery_mode` (`IN_PERSON` requires `room_id` and forbids `meeting_url`; `VIRTUAL` requires `meeting_url` and `room_id IS NULL`).
+- Because bookings, capacity limits, trainer overlap checks, waitlists, SQL reports (`Q1`–`Q5`), and `ClassSessionDao` all operate on `class_session` uniformly, launching virtual classes requires **zero schema migrations, zero new tables, and zero query rewrites**—already verified with a seeded `VIRTUAL` Yoga session and `AkomaDalDemo`.
+
+### 7.3 Where Free-Form Member Notes Belong (PostgreSQL vs. Document Store)
+- **Recommendation: Keep `member_note` in PostgreSQL**, not a separate document database (e.g., MongoDB).
+- **Why:**
+  1. **Transactional Safety at Check-In:** Notes include medical alerts (`"Asthma, keep inhaler nearby"`, `"Knee injury"`, `"Pregnant"`). Keeping them in PostgreSQL allows a single ACID query to join a session's roster with active medical notes—no cross-database sync bugs or eventual-consistency delays.
+  2. **Scale & Operational Simplicity:** Notes are small, low-volume text records per member. Adding a second database engine for a few hundred short strings introduces unnecessary infrastructure, backup, and driver complexity for a single-studio business.
+  3. **Structure Without Rigidity:** A 1-to-many `member_note` table (`category`, `note_text`, `is_active`, `recorded_by`, `created_at`) handles arbitrary note counts, categorizes safety vs. goal notes, and preserves history via `is_active = FALSE` (and PostgreSQL `JSONB` remains available on the same engine if semi-structured attributes are ever needed later).
